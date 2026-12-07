@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>글로벌관 엘리베이터 시뮬레이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:wght@900&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE 과제용 실험 도구, 담백하게
+   IDEA 엘리베이터 홀: 스테인리스 벽, 검은 층 표시기, 둥근 호출 버튼
+   PICTURE 네 방식의 건물이 같은 시계로 나란히 움직임, 표시기에 평균 대기시간
+   COLOUR 흰 바탕, 스틸 회색 벽, 메인 파랑, 서브 주황 / TYPE Doto(표시기) + IBM Plex Sans KR
+   LAYOUT 제목과 결론 → 네 건물 → 층별 인원 조절과 상황별 표 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111417);--ink:light-dark(#14181c,#eef1f4);--mut:light-dark(#545d66,#a6b0ba);--line:light-dark(#c9d0d6,#39424b);--wall:light-dark(#d3d8dc,#22282e);--room:light-dark(#fff,#171b1f);--main:light-dark(#1d5fd1,#6aa5ff);--sub:light-dark(#d4551f,#ff8f5c);--win:light-dark(#dfeafc,#19305a);--off:light-dark(#eceff1,#262c32)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all}
+.in{max-width:1180px;margin:0 auto;padding-inline:max(16px,3vw)}
+h2{font-size:22px;line-height:1.25;margin:0 0 6px}
+p{margin:0}.mut{color:var(--mut);font-size:15px}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{padding-block:26px 18px}
+h1{font-size:clamp(20px,2.6vw,24px);font-weight:500;margin:0;color:var(--mut)}
+#verdict{font-size:clamp(26px,4.2vw,42px);font-weight:700;line-height:1.15;letter-spacing:-.02em;text-wrap:balance;margin-top:4px;min-height:1.15em}
+#gain{margin-top:8px}
+</style>
+<header><div class="in">
+<h1>글로벌관 엘리베이터 시뮬레이터</h1>
+<p id="verdict" aria-live="polite">계산하고 있어요</p>
+<p id="gain" class="mut">&nbsp;</p>
+</div></header>
+
+<style>
+.hall{background:linear-gradient(180deg,color-mix(in srgb,var(--wall) 88%,#fff 12%),var(--wall));padding-block:18px 16px}
+.three{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,1.4vw,18px)}
+.lift{background:var(--room);border-radius:6px;overflow:hidden;border:2px solid transparent}
+.lift.best{border-color:var(--main)}
+.led{background:#0b0c0d;color:#ff5238;display:flex;align-items:baseline;justify-content:center;gap:6px;padding:8px 6px 6px;font-family:Doto,ui-monospace,monospace;font-weight:900;font-size:clamp(30px,5.2vw,58px);line-height:1}
+.led small{font:500 clamp(13px,1.4vw,16px)/1 "IBM Plex Sans KR",sans-serif;color:#ffb3a5}
+.lift h3{margin:0;padding:8px 6px 0;text-align:center;font-size:clamp(14px,1.7vw,19px)}
+.lift .srv{text-align:center;font-size:13px;color:var(--mut);padding-inline:4px;min-height:20px}
+.lift canvas{display:block;width:100%;height:clamp(290px,40vh,380px)}
+.bar{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;margin-top:12px}
+.bar button,.bar select{height:44px;border:1px solid var(--line);background:var(--room);border-radius:22px;padding:0 18px;cursor:pointer}
+#clock{font-variant-numeric:tabular-nums;white-space:nowrap;min-width:4.6em;text-align:right}
+input[type=range]{accent-color:var(--main);width:100%;height:32px;margin:0}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mut);margin-top:8px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+@media(max-width:600px){.three{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lift canvas{height:250px}.lift .srv{min-height:20px!important}.bar{grid-template-columns:auto auto 1fr}.bar input{grid-column:1/-1;grid-row:2}.lift .srv{font-size:13px;line-height:1.3;min-height:36px}}
+</style>
+<section class="hall" aria-label="네 방식의 운행 모습"><div class="in">
+<div class="three" id="three"></div>
+<div class="bar">
+<button id="play" type="button">잠깐 멈춤</button>
+<input id="seek" type="range" min="0" max="600" value="0" aria-label="시간 이동">
+<span id="clock">0분 00초</span>
+<select id="speed" aria-label="재생 속도"><option value="5">5배속</option><option value="15" selected>15배속</option><option value="40">40배속</option></select>
+</div>
+<div class="key"><span><i style="background:var(--main)"></i>메인 2대</span><span><i style="background:var(--sub)"></i>서브 1대(6층까지)</span><span><i style="background:var(--mut)"></i>기다리는 사람 수</span><span>상자 속 숫자는 탄 사람 수, 검은 표시기는 평균 대기시간</span></div>
+</div></section>
+
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,52px);padding-block:30px}
+.fl{display:grid;grid-template-columns:2.6em minmax(0,1fr) 2.2em minmax(0,1fr) 2.2em;gap:2px 10px;align-items:center;margin-top:8px}
+.fl b{font-variant-numeric:tabular-nums}.fl output{font-variant-numeric:tabular-nums;text-align:right}
+.fl .h{font-size:14px;color:var(--mut)}#uo1,#do1{font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.row button{height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:transparent;cursor:pointer}
+.row button:hover,tbody tr:hover{background:var(--off)}
+.opt{margin-top:20px;display:grid;gap:6px}
+.opt label.s{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 3.4em;gap:10px;align-items:center}
+.opt output{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}.chk input{width:20px;height:20px;accent-color:var(--main)}
+table{width:100%;border-collapse:collapse;margin-top:8px;table-layout:fixed}th:first-child{width:30%}td:first-child{white-space:normal}
+th,td{padding:9px 6px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
+th{font-size:14px;font-weight:500;color:var(--mut)}th:first-child,td:first-child{text-align:left}
+td button{background:none;border:0;padding:6px 0;min-height:32px;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-align:left}
+td.w{background:var(--win);font-weight:700}
+tr.on td:first-child{font-weight:700}
+.so{margin-top:14px;font-weight:700;font-size:18px;line-height:1.4}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){th,td{padding-inline:2px;font-size:13px}#det td:not(:first-child){white-space:normal}}
+</style>
+<main class="in cols">
+<section>
+<h2>층마다 몇 명이 탈까요?</h2>
+<p class="mut">쉬는 시간 10분 동안 엘리베이터를 타는 사람 수예요.</p>
+<div class="fl" id="floors"></div>
+<div class="row"><button type="button" id="less">모두 줄이기</button><button type="button" id="more">모두 늘리기</button><button type="button" id="reset">처음으로</button></div>
+<div class="opt">
+<label class="chk"><input type="checkbox" id="skip"> 꽉 차면 그냥 지나가기 (만원 통과)</label>
+<label class="s" for="share">서브로 가는 사람 <input type="range" id="share" min="0" max="80" step="10"><output id="shareO"></output></label>
+<label class="s" for="stop">한 번 설 때 시간 <input type="range" id="stop" min="6" max="20" step="1"><output id="stopO"></output></label>
+<label class="s" for="cap">탈 수 있는 인원 <input type="range" id="cap" min="8" max="24" step="1"><output id="capO"></output></label>
+</div>
+</section>
+<section>
+<h2 id="sitH">상황이 바뀌면 빠른 방식도 바뀌어요</h2>
+<p class="mut">평균 대기시간(초)이에요. 상황을 누르면 위에서 바로 볼 수 있어요.</p>
+<table><thead><tr><th>상황</th><th>전부</th><th>홀짝</th><th>위아래</th><th>둘 다 위</th></tr></thead><tbody id="sit"></tbody></table>
+<p class="so" id="so"></p>
+<h2 style="margin-top:28px">지금 조건 자세히 보기</h2>
+<table><thead><tr><th></th><th>전부</th><th>홀짝</th><th>위아래</th><th>둘 다 위</th></tr></thead><tbody id="det"></tbody></table>
+</section>
+</main>
+
+<style>
+footer{border-top:1px solid var(--line);padding-block:22px 40px}
+footer ul{margin:6px 0 0;padding-left:1.2em;color:var(--mut);font-size:15px;max-width:68ch}
+</style>
+<footer><div class="in"><h2>이렇게 가정했어요</h2>
+<ul>
+<li>실제로 잰 값이 아니라 컴퓨터로 흉내 낸 결과예요. 건물은 9층, 메인 2대는 9층까지, 서브 1대는 6층까지 갑니다.</li>
+<li><b>전부:</b> 메인 2대가 모든 층에 섭니다. <b>홀짝:</b> 한 대는 3·5·7·9층, 한 대는 2·4·6·8층. <b>위아래:</b> 한 대는 6~9층, 한 대는 2~6층. <b>둘 다 위:</b> 메인 2대 모두 6~9층에만 서고, 2~5층은 모두 서브를 탑니다. 서브는 언제나 2~6층에 섭니다.</li>
+<li>내려가는 사람은 수업이 끝나고 5분 안에, 올라가는 사람은 10분에 걸쳐 나눠서 옵니다. 네 방식 모두 같은 사람이 같은 시각에 와요.</li>
+<li>한 층 이동은 2.5초입니다. 계단을 쓰거나 층 사이만 오가는 사람은 넣지 않았어요.</li>
+<li>오는 시각을 바꿔 가며 12번 돌린 평균이에요. 5% 안쪽 차이는 비슷한 것으로 봅니다.</li>
+</ul></div></footer>
+
+<script>
+// 글로벌관 엘리베이터 모의 운행. 순수 함수만: DOM을 쓰지 않음
+const MODES = {
+  all:  { name: '전부 다 서기', cars: [[1,2,3,4,5,6,7,8,9], [1,2,3,4,5,6,7,8,9]] },
+  odd:  { name: '홀수 / 짝수',  cars: [[1,3,5,7,9], [1,2,4,6,8]] },
+  zone: { name: '위 / 아래',    cars: [[1,6,7,8,9], [1,2,3,4,5,6]] },
+  both: { name: '둘 다 위',     cars: [[1,6,7,8,9], [1,6,7,8,9]] }
+};
+const SUB = [1,2,3,4,5,6];
+
+function rng(seed) { let s = (seed * 48271 + 11) % 2147483647; if (s <= 0) s += 2147483646; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+
+// 같은 seed면 세 방식 모두 똑같은 사람들이 똑같은 시각에 온다
+function makePeople(cfg, seed) {
+  const r = rng(seed); for (let i = 0; i < 8; i++) r();
+  const out = [];
+  for (let f = 2; f <= 9; f++) {
+    for (let i = 0; i < cfg.up[f]; i++) out.push({ from: 1, to: f, t: r() * cfg.upWindow, sub: r() < cfg.subShare });
+    for (let i = 0; i < cfg.down[f]; i++) out.push({ from: f, to: 1, t: r() * cfg.downWindow, sub: r() < cfg.subShare });
+  }
+  for (const p of out) if (Math.max(p.from, p.to) > 6) p.sub = false;
+  out.sort((a, b) => a.t - b.t);
+  out.forEach((p, i) => { p.id = i; });
+  return out;
+}
+
+function simulate(modeKey, cfg, seed, record) {
+  const DT = 0.5, people = makePeople(cfg, seed);
+  const floors = [...MODES[modeKey].cars, SUB];
+  const cars = floors.map((s, i) => ({ i, serve: new Set(s), sub: i === 2, pos: 1, dir: 0, load: [], timer: 0, stops: 0, wasted: 0, target: null, moved: 0 }));
+  // 메인이 아예 안 서는 층이면 서브를 탄다
+  for (const p of people) if (!p.sub && !cars.some(c => !c.sub && c.serve.has(p.from) && c.serve.has(p.to))) p.sub = true;
+  for (const p of people) p.can = cars.filter(c => c.sub === p.sub && c.serve.has(p.from) && c.serve.has(p.to)).map(c => c.i);
+  const waiting = []; let next = 0, done = 0, t = 0; const frames = [];
+  const at = c => Math.abs(c.pos - Math.round(c.pos)) < 1e-6 ? Math.round(c.pos) : null;
+  const free = c => cfg.capacity - c.load.length;
+
+  // 이 엘리베이터가 (floor, dir) 호출에 닿기까지 대략 걸리는 시간
+  function eta(c, f, d) {
+    const perStop = cfg.stopTime, dests = c.load.map(p => p.to);
+    let dist;
+    if (c.dir === 0) dist = Math.abs(f - c.pos);
+    else {
+      const ahead = (f - c.pos) * c.dir >= -1e-6;
+      if (ahead && d === c.dir) dist = Math.abs(f - c.pos);
+      else {
+        const ends = dests.concat(ahead ? [f] : []);
+        const turn = ends.length ? (c.dir > 0 ? Math.max(c.pos, ...ends) : Math.min(c.pos, ...ends)) : c.pos;
+        dist = Math.abs(turn - c.pos) + Math.abs(turn - f);
+        if (!ahead && d === c.dir) dist += Math.abs(f - (d > 0 ? 1 : 9)) * 2;
+      }
+    }
+    const lo = Math.min(c.pos, f), hi = Math.max(c.pos, f);
+    const stops = new Set(dests.filter(x => x >= lo && x <= hi)).size;
+    return dist * cfg.floorTime + stops * perStop + c.timer;
+  }
+
+  // 부른 층을 어느 엘리베이터가 맡을지 정함: 가까운 순서로, 기다리는 사람 수만큼 채움
+  function assign() {
+    for (const c of cars) c.calls = new Set();
+    const groups = new Map();
+    for (const p of waiting) {
+      const d = p.to > p.from ? 1 : -1, k = (p.sub ? 's' : 'm') + p.from + ',' + d;
+      if (!groups.has(k)) groups.set(k, { f: p.from, d, list: [] });
+      groups.get(k).list.push(p);
+    }
+    for (const g of groups.values()) {
+      let rest = g.list;
+      const order = cars.filter(c => g.list.some(p => p.can.includes(c.i)))
+        .map(c => ({ c, e: eta(c, g.f, g.d) })).sort((a, b) => a.e - b.e);
+      for (const { c } of order) {
+        const mine = rest.filter(p => p.can.includes(c.i)); if (!mine.length) continue;
+        let room = free(c);
+        // 도착 전에 내릴 사람만큼 자리가 생김
+        if (g.f === 1) room = cfg.capacity;
+        if (room <= 0) { if (cfg.skipFull) continue; room = 1; c.calls.add(g.f * g.d); continue; }
+        c.calls.add(g.f * g.d);
+        const take = new Set(mine.slice(0, room)); rest = rest.filter(p => !take.has(p));
+        if (!rest.length) break;
+      }
+    }
+  }
+
+  const wantsStop = (c, f) => {
+    if (c.load.some(p => p.to === f)) return true;
+    const full = free(c) <= 0;
+    if (full && cfg.skipFull) return false;
+    return c.calls.has(f * c.dir);
+  };
+  const boardable = (c, f, d) => waiting.filter(p => p.from === f && (p.to > f ? 1 : -1) === d && p.can.includes(c.i));
+
+  function stopHere(c, f) {
+    const out = c.load.filter(p => p.to === f);
+    for (const p of out) { p.off = t; done++; }
+    c.load = c.load.filter(p => p.to !== f);
+    // 방향 정하기: 가던 방향에 일이 남았으면 계속, 아니면 반대로
+    const more = d => c.load.some(p => (p.to - f) * d > 0) || [...c.calls].some(k => (Math.abs(k) - f) * d > 0) || boardable(c, f, d).length > 0;
+    if (c.dir === 0) c.dir = more(1) ? 1 : more(-1) ? -1 : 0;
+    else if (!more(c.dir)) c.dir = more(-c.dir) ? -c.dir : 0;
+    let on = 0;
+    if (c.dir !== 0) for (const p of boardable(c, f, c.dir)) {
+      if (free(c) <= 0) break;
+      p.on = t; p.car = c.i; c.load.push(p); waiting.splice(waiting.indexOf(p), 1); on++;
+    }
+    if (out.length + on > 0 || true) {
+      c.stops++; if (out.length + on === 0) c.wasted++;
+      c.timer = Math.max(cfg.stopTime, 4 + out.length + on);
+    }
+  }
+
+  while (t < 7200) {
+    while (next < people.length && people[next].t <= t) waiting.push(people[next++]);
+    assign();
+    for (const c of cars) {
+      if (c.timer > 0) {
+        c.timer -= DT;
+        const f = at(c);
+        if (f !== null && c.dir !== 0 && c.timer > 0) for (const p of boardable(c, f, c.dir)) { // 문 열린 동안 온 사람
+          if (free(c) <= 0) break;
+          p.on = t; p.car = c.i; c.load.push(p); waiting.splice(waiting.indexOf(p), 1); c.timer = Math.max(c.timer, 2);
+        }
+        continue;
+      }
+      const f = at(c);
+      if (f !== null) {
+        const has = d => c.load.some(p => (p.to - f) * d > 0) || [...c.calls].some(k => (Math.abs(k) - f) * d > 0);
+        if (c.dir === 0) {
+          if (c.calls.has(f) || c.calls.has(-f)) { c.dir = 0; c.calls.delete(0); const u = boardable(c, f, 1).length, w = boardable(c, f, -1).length; if (u + w > 0) { c.dir = u >= w ? 1 : -1; if (free(c) > 0) { stopHere(c, f); continue; } } }
+          // 가장 가까운 호출 쪽으로
+          let best = null;
+          for (const k of c.calls) { const g = Math.abs(k); if (g !== f && (best === null || Math.abs(g - f) < Math.abs(best - f))) best = g; }
+          if (c.load.length) best = c.load[0].to;
+          c.dir = best === null ? 0 : Math.sign(best - f);
+        } else {
+          if (c.lastStop !== f && wantsStop(c, f)) { c.lastStop = f; stopHere(c, f); continue; }
+          if (!has(c.dir)) { // 끝까지 옴: 반대 방향 호출 처리
+            c.lastStop = null;
+            if ((c.calls.has(f * -c.dir) && (free(c) > 0 || !cfg.skipFull) && boardable(c, f, -c.dir).length)) { c.dir = -c.dir; c.lastStop = f; stopHere(c, f); continue; }
+            c.dir = has(-c.dir) ? -c.dir : 0;
+            if (c.dir === 0) continue;
+          }
+        }
+        if (c.dir === 0) continue;
+      }
+      // 이동
+      const step = DT / cfg.floorTime, before = c.pos; let to = c.pos + c.dir * step;
+      const grid = c.dir > 0 ? Math.floor(before + 1e-6) + 1 : Math.ceil(before - 1e-6) - 1;
+      if ((grid - to) * c.dir <= 1e-6) { to = grid; }
+      c.pos = Math.min(9, Math.max(1, to)); c.moved += Math.abs(c.pos - before);
+      if (at(c) !== null) c.lastStop = null;
+    }
+    if (record && Math.abs(t % 1) < 1e-6) {
+      const w = Array(10).fill(0); for (const p of waiting) w[p.from]++;
+      frames.push({ t, cars: cars.map(c => [Math.round(c.pos * 100) / 100, c.load.length, c.timer > 0 ? 1 : 0]), w, done });
+    }
+    if (done === people.length && next === people.length) break;
+    t += DT;
+  }
+  const waits = people.map(p => (p.on ?? t) - p.t), trips = people.map(p => (p.off ?? t) - p.t);
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  return {
+    n: people.length, left: people.length - done, wait: mean(waits), trip: mean(trips), max: waits.length ? Math.max(...waits) : 0, end: t,
+    stops: cars.reduce((a, c) => a + c.stops, 0), wasted: cars.reduce((a, c) => a + c.wasted, 0), dist: cars.reduce((a, c) => a + c.moved, 0),
+    waitUp: mean(people.filter(p => p.from === 1).map(p => (p.on ?? t) - p.t)), waitDown: mean(people.filter(p => p.to === 1).map(p => (p.on ?? t) - p.t)),
+    frames
+  };
+}
+
+function compare(cfg, runs) {
+  const res = {};
+  for (const m of Object.keys(MODES)) {
+    const acc = { n: 0, left: 0, wait: 0, trip: 0, max: 0, end: 0, stops: 0, wasted: 0, dist: 0, waitUp: 0, waitDown: 0 }; const waits = [];
+    for (let s = 1; s <= runs; s++) { const r = simulate(m, cfg, s, false); for (const k in acc) acc[k] += r[k] / runs; waits.push(r.trip); }
+    acc.sd = Math.sqrt(waits.reduce((a, w) => a + (w - acc.trip) ** 2, 0) / runs);
+    acc.each = waits; res[m] = acc;
+  }
+  return res;
+}
+
+const PRESETS = {
+  even:  { name: '고르게',       up: [12,12,12,12,12,12,12,12], down: [12,12,12,12,12,12,12,12] },
+  high:  { name: '위층 몰림',    up: [4,4,6,8,14,24,24,24],     down: [4,4,6,8,14,24,24,24] },
+  low:   { name: '아래층 몰림',  up: [20,20,20,20,12,4,4,4],    down: [20,20,20,20,12,4,4,4] },
+  odds:  { name: '홀수층 몰림',  up: [4,24,4,24,4,24,4,24],     down: [4,24,4,24,4,24,4,24] },
+  quiet: { name: '한산할 때',    up: [2,2,2,2,2,2,2,2],         down: [2,2,2,2,2,2,2,2] },
+  rush:  { name: '아주 붐빔',    up: [20,20,20,20,20,20,20,20], down: [20,20,20,20,20,20,20,20] }
+};
+const toFloors = a => { const o = {}; a.forEach((v, i) => { o[i + 2] = v; }); return o; };
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), KEYS = ['all', 'odd', 'zone', 'both'], RUNS = 12;
+const SRV = { all: '메인 둘 다 2~9층', odd: '메인 3·5·7·9 / 2·4·6·8', zone: '메인 6~9 / 2~6', both: '메인 둘 다 6~9층' };
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const base = () => ({ up: toFloors(PRESETS.even.up), down: toFloors(PRESETS.even.down), upWindow: 600, downWindow: 300, capacity: 15, floorTime: 2.5, stopTime: 10, subShare: .2, skipFull: false });
+let cfg = base(), preset = 'even', frames = null, now = 0, playing = !calm, job = 0, sitJob = 0, last = null;
+
+const sec = s => s < 60 ? `${Math.round(s)}초` : `${Math.floor(Math.round(s) / 60)}분 ${Math.round(s) % 60}초`;
+$('three').innerHTML = KEYS.map(k => `<article class="lift" id="l-${k}"><div class="led"><span id="n-${k}">--</span><small>초</small></div><h3>${MODES[k].name}</h3><div class="srv">${SRV[k]}</div><canvas id="c-${k}" role="img" aria-label="${MODES[k].name} 운행 그림"></canvas></article>`).join('');
+$('floors').innerHTML = '<span class="h">층</span><span class="h">올라가는 사람</span><span></span><span class="h">내려가는 사람</span><span></span>' +
+  [9,8,7,6,5,4,3,2].map(f => `<b>${f}층</b><input type="range" id="u${f}" min="0" max="40" aria-label="${f}층으로 올라가는 사람"><output id="uo${f}"></output><input type="range" id="d${f}" min="0" max="40" aria-label="${f}층에서 내려가는 사람"><output id="do${f}"></output>`).join('') + '<b>1층</b><span class="h">모두 여기서 출발</span><output id="uo1"></output><span class="h">모두 여기에 도착</span><output id="do1"></output>';
+
+function show() {
+  for (let f = 2; f <= 9; f++) { $('u' + f).value = cfg.up[f]; $('uo' + f).value = cfg.up[f]; $('d' + f).value = cfg.down[f]; $('do' + f).value = cfg.down[f]; }
+  const all = o => Object.values(o).reduce((x, y) => x + y, 0); $('uo1').value = all(cfg.up); $('do1').value = all(cfg.down);
+  $('skip').checked = cfg.skipFull; $('share').value = cfg.subShare * 100; $('stop').value = cfg.stopTime; $('cap').value = cfg.capacity;
+  $('shareO').value = Math.round(cfg.subShare * 100) + '%'; $('stopO').value = cfg.stopTime + '초'; $('capO').value = cfg.capacity + '명';
+  for (const tr of $('sit').rows) tr.classList.toggle('on', tr.dataset.p === preset);
+}
+
+// 결과: 한 번 돌릴 때마다 화면을 쉬게 해서 멈칫하지 않게 함
+let wait1, wait2;
+function changed(opts) { show(); clearTimeout(wait1); wait1 = setTimeout(run, 160); if (opts) { clearTimeout(wait2); wait2 = setTimeout(situations, 900); } }
+function average(c, runs, id, alive, each, end) {
+  const sum = {}; for (const k of KEYS) sum[k] = { wait: 0, max: 0, end: 0, stops: 0, wasted: 0, waitUp: 0, waitDown: 0, n: 0 };
+  let s = 1;
+  (function step() {
+    if (!alive()) return;
+    const t0 = performance.now();
+    while (s <= runs && performance.now() - t0 < 24) { for (const k of KEYS) { const r = simulate(k, c, s, false); for (const m in sum[k]) sum[k][m] += r[m]; } s++; }
+    const avg = {}; for (const k of KEYS) { avg[k] = {}; for (const m in sum[k]) avg[k][m] = sum[k][m] / (s - 1); }
+    if (s <= runs) { if (each) each(avg); setTimeout(step, 0); } else end(avg);
+  })();
+}
+function run() {
+  const id = ++job, c = structuredClone(cfg);
+  frames = {}; for (const k of KEYS) frames[k] = simulate(k, c, 1, true).frames;
+  $('seek').max = Math.max(...KEYS.map(k => frames[k].length)) - 1 || 1;
+  if (now > +$('seek').max) now = 0;
+  draw();
+  average(c, RUNS, id, () => id === job, null, avg => { last = avg; result(avg); });
+}
+function ranking(avg) { const o = [...KEYS].sort((a, b) => avg[a].wait - avg[b].wait); return { o, top: o.filter(k => avg[k].wait <= avg[o[0]].wait * 1.05 + .5) }; }
+function result(avg) {
+  const total = avg.all.n;
+  for (const k of KEYS) $('n-' + k).textContent = total ? Math.round(avg[k].wait) : '--';
+  if (!total) { $('verdict').textContent = '타는 사람이 없어요'; $('gain').textContent = '아래에서 층별 인원을 올려 보세요.'; for (const k of KEYS) $('l-' + k).classList.remove('best'); $('det').innerHTML = ''; return; }
+  const { top } = ranking(avg), nm = k => MODES[k].name;
+  for (const k of KEYS) $('l-' + k).classList.toggle('best', top.includes(k));
+  $('verdict').textContent = top.length === KEYS.length ? '네 방식이 거의 비슷해요' : top.length > 1 ? `${top.map(nm).join(', ')} 방식이 비슷하게 빨라요` : `‘${nm(top[0])}’ 방식이 가장 빨라요`;
+  const cut = avg.all.wait - avg[top[0]].wait, pct = Math.round(cut / avg.all.wait * 100);
+  $('gain').textContent = top[0] === 'all' ? '지금 조건에서는 층을 나누지 않는 편이 나아요.' : `전부 다 설 때보다 평균 ${sec(cut)} 덜 기다려요 (${pct}% 줄어듦). 모두 ${Math.round(total)}명 기준이에요.`;
+  const rows = [['평균 대기', 'wait'], ['올라갈 때', 'waitUp'], ['내려갈 때', 'waitDown'], ['가장 오래 기다림', 'max'], ['모두 도착', 'end']];
+  $('det').innerHTML = rows.map(([n, m]) => `<tr><td>${n}</td>${KEYS.map(k => `<td>${sec(avg[k][m])}</td>`).join('')}</tr>`).join('') +
+    `<tr><td>멈춘 횟수</td>${KEYS.map(k => `<td>${Math.round(avg[k].stops)}번</td>`).join('')}</tr><tr><td>꽉 차서 헛선 횟수</td>${KEYS.map(k => `<td>${Math.round(avg[k].wasted)}번</td>`).join('')}</tr>`;
+}
+
+// 상황별 표
+$('sit').innerHTML = Object.entries(PRESETS).map(([p, v]) => `<tr data-p="${p}"><td><button type="button" data-p="${p}">${v.name}</button></td>${KEYS.map(k => `<td id="s-${p}-${k}">…</td>`).join('')}</tr>`).join('');
+function situations() {
+  const id = ++sitJob, list = Object.keys(PRESETS), wins = {};
+  (function nextOne(i) {
+    if (id !== sitJob) return;
+    if (i === list.length) {
+      const kinds = new Set(Object.values(wins).flat()), always = KEYS.filter(k => Object.values(wins).every(w => w.includes(k)));
+      $('sitH').textContent = always.length ? `어떤 상황에서도 ‘${MODES[always[0]].name}’ 방식이 빨라요` : '상황이 바뀌면 빠른 방식도 바뀌어요';
+      $('so').textContent = always.length ? '' : `언제나 이기는 방식은 없어요. 그래서 AI가 시간표와 쌓인 데이터를 보고 그때그때 골라야 해요.`;
+      return;
+    }
+    const p = list[i], c = { ...structuredClone(cfg), up: toFloors(PRESETS[p].up), down: toFloors(PRESETS[p].down) };
+    average(c, RUNS, id, () => id === sitJob, null, avg => {
+      const { top } = ranking(avg); wins[p] = top;
+      for (const k of KEYS) { const td = $(`s-${p}-${k}`); td.textContent = Math.round(avg[k].wait); td.className = top.includes(k) ? 'w' : ''; }
+      setTimeout(() => nextOne(i + 1), 0);
+    });
+  })(0);
+}
+
+// 그림
+const css = n => { const e = document.createElement('i'); e.style.color = `var(${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+let col = {}; const colours = () => { col = { ink: css('--ink'), mut: css('--mut'), line: css('--line'), main: css('--main'), sub: css('--sub'), off: css('--off'), room: css('--room') }; };
+function draw() {
+  if (!frames) return;
+  const i = Math.floor(now), a = now - i;
+  for (const k of KEYS) {
+    const cv = $('c-' + k), W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2); if (!W) continue;
+    if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr); if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const fr = frames[k], f0 = fr[Math.min(i, fr.length - 1)], f1 = fr[Math.min(i + 1, fr.length - 1)]; if (!f0) continue;
+    const narrow = W < 200, T = 8, B = 8, fh = (H - T - B) / 9, L = narrow ? 20 : 40, y = f => T + (9 - f) * fh;
+    const people = narrow ? Math.max(24, W * .24) : W * (W < 280 ? .24 : .34), x0 = L + people + 4, gap = narrow ? 3 : 10, sw = (W - x0 - 8 - gap * 2) / 3;
+    g.textBaseline = 'middle'; g.font = `500 ${narrow ? 12 : 14}px "IBM Plex Sans KR",sans-serif`;
+    for (let f = 1; f <= 9; f++) {
+      g.strokeStyle = col.line; g.lineWidth = 1; g.beginPath(); g.moveTo(4, Math.round(y(f) + fh) + .5); g.lineTo(W - 4, Math.round(y(f) + fh) + .5); g.stroke();
+      g.fillStyle = col.mut; g.textAlign = 'left'; g.fillText(narrow ? f : f + '층', 6, y(f) + fh / 2);
+      const n = f0.w[f]; if (n) {
+        const bw = Math.min(people, 6 + n * (people - 6) / 40);
+        if (!narrow) { g.fillStyle = col.mut; g.globalAlpha = .35; g.fillRect(L, y(f) + fh * .24, bw, fh * .52); g.globalAlpha = 1; }
+        g.fillStyle = col.ink; g.textAlign = 'left'; g.font = `700 ${narrow ? 12 : 15}px "IBM Plex Sans KR",sans-serif`; g.fillText(n, L + (narrow ? 2 : 6), y(f) + fh / 2); g.font = `500 ${narrow ? 12 : 14}px "IBM Plex Sans KR",sans-serif`;
+      }
+    }
+    const serve = [...MODES[k].cars, SUB];
+    serve.forEach((list, c) => {
+      const x = x0 + c * (sw + gap), top = c === 2 ? 6 : 9, color = c === 2 ? col.sub : col.main;
+      for (let f = 1; f <= top; f++) { g.fillStyle = list.includes(f) ? color : col.off; g.globalAlpha = list.includes(f) ? .16 : .55; g.fillRect(x, y(f) + 1, sw, fh - 1); } g.globalAlpha = 1;
+      const pos = f0.cars[c][0] + (f1.cars[c][0] - f0.cars[c][0]) * a, load = f0.cars[c][1], open = f0.cars[c][2], cy = T + (9 - pos) * fh;
+      g.fillStyle = color; g.beginPath(); g.roundRect(x + 2, cy + 3, sw - 4, fh - 5, 3); g.fill();
+      if (open) { g.fillStyle = col.room; g.globalAlpha = .28; g.fillRect(x + sw / 2 - sw * .18, cy + 3, sw * .36, fh - 5); g.globalAlpha = 1; }
+      g.fillStyle = col.room; g.textAlign = 'center'; g.font = `700 ${narrow ? 12 : 16}px "IBM Plex Sans KR",sans-serif`; g.fillText(load, x + sw / 2, cy + fh / 2 + .5);
+      g.font = `500 ${narrow ? 12 : 14}px "IBM Plex Sans KR",sans-serif`;
+    });
+  }
+  $('seek').value = now; $('clock').textContent = `${Math.floor(now / 60)}분 ${String(Math.floor(now % 60)).padStart(2, '0')}초`;
+}
+let prev = 0;
+function tick(ts) {
+  const dt = Math.min(.1, (ts - prev) / 1000); prev = ts;
+  if (playing && frames) { now += dt * +$('speed').value; if (now >= +$('seek').max) now = 0; draw(); }
+  requestAnimationFrame(tick);
+}
+const label = () => { $('play').textContent = playing ? '잠깐 멈춤' : '움직이기'; };
+
+// 조작
+$('floors').addEventListener('input', e => { const m = e.target.id.match(/^([ud])(\d)$/); if (!m) return; cfg[m[1] === 'u' ? 'up' : 'down'][m[2]] = +e.target.value; preset = ''; changed(); });
+const scale = fn => { for (const s of ['up', 'down']) for (let f = 2; f <= 9; f++) cfg[s][f] = Math.max(0, Math.min(40, fn(cfg[s][f]))); preset = ''; changed(); };
+$('less').onclick = () => scale(v => Math.round(v * .75)); $('more').onclick = () => scale(v => Math.max(v + 1, Math.round(v * 1.25)));
+$('reset').onclick = () => { cfg = base(); preset = 'even'; now = 0; changed(true); };
+$('skip').onchange = e => { cfg.skipFull = e.target.checked; changed(true); };
+$('share').oninput = e => { cfg.subShare = e.target.value / 100; changed(true); };
+$('stop').oninput = e => { cfg.stopTime = +e.target.value; changed(true); };
+$('cap').oninput = e => { cfg.capacity = +e.target.value; changed(true); };
+$('sit').addEventListener('click', e => { const p = e.target.dataset.p && e.target.tagName === 'BUTTON' ? e.target.dataset.p : null; if (!p) return; preset = p; cfg.up = toFloors(PRESETS[p].up); cfg.down = toFloors(PRESETS[p].down); now = 0; changed(); $('verdict').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); });
+$('play').onclick = () => { playing = !playing; label(); };
+$('seek').oninput = e => { now = +e.target.value; draw(); };
+const ro = new ResizeObserver(() => draw()); ro.observe($('three'));
+const mo = new MutationObserver(() => { colours(); draw(); }); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { colours(); draw(); });
+colours(); show(); label(); now = 60; run(); setTimeout(situations, 400); requestAnimationFrame(tick);
+}
+</script>
+</body></html>
